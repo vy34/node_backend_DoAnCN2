@@ -9,9 +9,9 @@ router.get('/', async (req, res) => {
     const { page = 1, limit = 10 } = req.query;
     const offset = (page - 1) * limit;
 
-    const { data, count, error } = await supabase
+    const { data: recruiters, count, error } = await supabase
       .from('recruiters')
-      .select('*, users(*)', { count: 'exact' })
+      .select('*, users!inner(email, avatar_url)', { count: 'exact' })
       .range(offset, offset + limit - 1)
       .order('created_at', { ascending: false });
 
@@ -22,9 +22,46 @@ router.get('/', async (req, res) => {
       });
     }
 
+    // Format response to match frontend model
+    const formattedRecruiters = await Promise.all(recruiters.map(async (recruiter) => {
+      // Get job count
+      const { count: totalJob } = await supabase
+        .from('jobs')
+        .select('id', { count: 'exact' })
+        .eq('recruiter_id', recruiter.user_id);
+
+      // Get average rating
+      const { data: reviews } = await supabase
+        .from('reviews')
+        .select('rating')
+        .eq('recruiter_id', recruiter.user_id)
+        .eq('status', 'sent');
+      
+      const avgRating = reviews?.length > 0
+        ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
+        : 0;
+
+      return {
+        user_id: recruiter.user_id,
+        email: recruiter.users?.email || '',
+        avatar_url: recruiter.users?.avatar_url || '',
+        company_name: recruiter.company_name || '',
+        description: recruiter.description || '',
+        location: recruiter.location || '',
+        phone: recruiter.phone || '',
+        website: recruiter.website || '',
+        logo_url: recruiter.logo_url || '',
+        size: recruiter.size || '',
+        industry: recruiter.industry || '',
+        total_job: totalJob || 0,
+        avg_rating: avgRating,
+        created_at: recruiter.created_at
+      };
+    }));
+
     res.json({
       success: true,
-      data,
+      data: formattedRecruiters,
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
@@ -46,7 +83,7 @@ router.get('/:userId', async (req, res) => {
 
     const { data: recruiter, error } = await supabase
       .from('recruiters')
-      .select('*, users(*)')
+      .select('*, users!inner(email, avatar_url)')
       .eq('user_id', userId)
       .single();
 
@@ -58,16 +95,39 @@ router.get('/:userId', async (req, res) => {
     }
 
     // Get recruiter jobs count
-    const { count: jobsCount } = await supabase
+    const { count: totalJob } = await supabase
       .from('jobs')
       .select('id', { count: 'exact' })
       .eq('recruiter_id', userId);
 
+    // Get average rating
+    const { data: reviews } = await supabase
+      .from('reviews')
+      .select('rating')
+      .eq('recruiter_id', userId)
+      .eq('status', 'sent');
+    
+    const avgRating = reviews?.length > 0
+      ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
+      : 0;
+
     res.json({
       success: true,
       data: {
-        ...recruiter,
-        jobs_count: jobsCount
+        user_id: recruiter.user_id,
+        email: recruiter.users?.email || '',
+        avatar_url: recruiter.users?.avatar_url || '',
+        company_name: recruiter.company_name || '',
+        description: recruiter.description || '',
+        location: recruiter.location || '',
+        phone: recruiter.phone || '',
+        website: recruiter.website || '',
+        logo_url: recruiter.logo_url || '',
+        size: recruiter.size || '',
+        industry: recruiter.industry || '',
+        total_job: totalJob || 0,
+        avg_rating: avgRating,
+        created_at: recruiter.created_at
       }
     });
   } catch (error) {
@@ -89,13 +149,19 @@ router.put('/:userId', authenticateToken, async (req, res) => {
     }
 
     const { userId } = req.params;
-    const { company_name, company_website, company_logo, bio, phone, address } = req.body;
+    const { company_name, description, location, phone, website, logo_url, size, industry, avatar_url } = req.body;
 
     // Update user basic info
-    await supabase
-      .from('users')
-      .update({ full_name: company_name })
-      .eq('id', userId);
+    const userUpdate = {};
+    if (avatar_url !== undefined) userUpdate.avatar_url = avatar_url;
+    if (company_name !== undefined) userUpdate.full_name = company_name;
+    
+    if (Object.keys(userUpdate).length > 0) {
+      await supabase
+        .from('users')
+        .update(userUpdate)
+        .eq('id', userId);
+    }
 
     // Update or create recruiter profile
     const { data: existing } = await supabase
@@ -104,18 +170,22 @@ router.put('/:userId', authenticateToken, async (req, res) => {
       .eq('user_id', userId)
       .single();
 
+    const recruiterData = {
+      company_name,
+      description,
+      location,
+      phone,
+      website,
+      logo_url,
+      size,
+      industry,
+      updated_at: new Date()
+    };
+
     if (existing) {
       await supabase
         .from('recruiters')
-        .update({
-          company_name,
-          company_website,
-          company_logo,
-          bio,
-          phone,
-          address,
-          updated_at: new Date()
-        })
+        .update(recruiterData)
         .eq('user_id', userId);
     } else {
       await supabase
@@ -123,12 +193,7 @@ router.put('/:userId', authenticateToken, async (req, res) => {
         .insert([
           {
             user_id: userId,
-            company_name,
-            company_website,
-            company_logo,
-            bio,
-            phone,
-            address,
+            ...recruiterData,
             created_at: new Date()
           }
         ]);

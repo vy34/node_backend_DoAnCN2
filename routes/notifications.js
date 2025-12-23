@@ -15,10 +15,10 @@ router.get('/', authenticateToken, async (req, res) => {
       .eq('user_id', req.user.id);
 
     if (read !== null) {
-      query = query.eq('is_read', read === 'true');
+      query = query.eq('is_read', read === 'true' ? 1 : 0);
     }
 
-    const { data, count, error } = await query
+    const { data: notifications, count, error } = await query
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
@@ -29,9 +29,20 @@ router.get('/', authenticateToken, async (req, res) => {
       });
     }
 
+    // Format response to match frontend model
+    const formattedNotifications = notifications.map(notif => ({
+      id: notif.id,
+      user_id: notif.user_id,
+      title: notif.title || '',
+      message: typeof notif.message === 'string' ? JSON.parse(notif.message || '{}') : (notif.message || {}),
+      type: notif.type || 'info',
+      is_read: notif.is_read || 0,
+      created_at: notif.created_at
+    }));
+
     res.json({
       success: true,
-      data,
+      data: formattedNotifications,
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
@@ -53,7 +64,7 @@ router.put('/:notificationId/read', authenticateToken, async (req, res) => {
 
     const { error } = await supabase
       .from('notifications')
-      .update({ is_read: true })
+      .update({ is_read: 1 })
       .eq('id', notificationId)
       .eq('user_id', req.user.id);
 
@@ -81,9 +92,9 @@ router.put('/all/read', authenticateToken, async (req, res) => {
   try {
     const { error } = await supabase
       .from('notifications')
-      .update({ is_read: true })
+      .update({ is_read: 1 })
       .eq('user_id', req.user.id)
-      .eq('is_read', false);
+      .eq('is_read', 0);
 
     if (error) {
       return res.status(400).json({
@@ -109,12 +120,15 @@ router.post('/', authenticateToken, async (req, res) => {
   try {
     const { user_id, title, message, type } = req.body;
 
-    if (!user_id || !title || !message) {
+    if (!user_id || !title) {
       return res.status(400).json({
         success: false,
         message: 'Missing required fields'
       });
     }
+
+    // message can be an object or string
+    const messageData = typeof message === 'object' ? JSON.stringify(message) : message;
 
     const { data: newNotif, error } = await supabase
       .from('notifications')
@@ -122,9 +136,9 @@ router.post('/', authenticateToken, async (req, res) => {
         {
           user_id,
           title,
-          message,
+          message: messageData,
           type: type || 'info',
-          is_read: false,
+          is_read: 0,
           created_at: new Date()
         }
       ])
@@ -137,15 +151,82 @@ router.post('/', authenticateToken, async (req, res) => {
       });
     }
 
+    const notif = newNotif[0];
     res.status(201).json({
       success: true,
       message: 'Notification created',
-      data: newNotif[0]
+      data: {
+        id: notif.id,
+        user_id: notif.user_id,
+        title: notif.title,
+        message: typeof notif.message === 'string' ? JSON.parse(notif.message || '{}') : (notif.message || {}),
+        type: notif.type,
+        is_read: notif.is_read,
+        created_at: notif.created_at
+      }
     });
   } catch (error) {
     res.status(500).json({
       success: false,
       message: 'Failed to create notification'
+    });
+  }
+});
+
+// Delete notification
+router.delete('/:notificationId', authenticateToken, async (req, res) => {
+  try {
+    const { notificationId } = req.params;
+
+    const { error } = await supabase
+      .from('notifications')
+      .delete()
+      .eq('id', notificationId)
+      .eq('user_id', req.user.id);
+
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Notification deleted'
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Delete failed'
+    });
+  }
+});
+
+// Get unread count
+router.get('/unread/count', authenticateToken, async (req, res) => {
+  try {
+    const { count, error } = await supabase
+      .from('notifications')
+      .select('id', { count: 'exact' })
+      .eq('user_id', req.user.id)
+      .eq('is_read', 0);
+
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    res.json({
+      success: true,
+      data: { count: count || 0 }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to get count'
     });
   }
 });

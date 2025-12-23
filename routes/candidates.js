@@ -16,9 +16,9 @@ router.get('/', authenticateToken, async (req, res) => {
     const { page = 1, limit = 10 } = req.query;
     const offset = (page - 1) * limit;
 
-    const { data, count, error } = await supabase
+    const { data: candidates, count, error } = await supabase
       .from('candidates')
-      .select('*', { count: 'exact' })
+      .select('*, users!inner(email, full_name, avatar_url)', { count: 'exact' })
       .range(offset, offset + limit - 1)
       .order('created_at', { ascending: false });
 
@@ -29,9 +29,34 @@ router.get('/', authenticateToken, async (req, res) => {
       });
     }
 
+    // Format response to match frontend model
+    const formattedCandidates = await Promise.all(candidates.map(async (candidate) => {
+      // Get application count
+      const { count: totalApplication } = await supabase
+        .from('applications')
+        .select('id', { count: 'exact' })
+        .eq('candidate_id', candidate.user_id);
+
+      return {
+        user_id: candidate.user_id,
+        email: candidate.users?.email || '',
+        full_name: candidate.users?.full_name || '',
+        avatar_url: candidate.users?.avatar_url || '',
+        phone: candidate.phone || '',
+        location: candidate.location || '',
+        job_title: candidate.job_title || '',
+        summary: candidate.summary || '',
+        experience: candidate.experience || '',
+        education: candidate.education || '',
+        portfolio_url: candidate.portfolio_url || '',
+        total_application: totalApplication || 0,
+        created_at: candidate.created_at
+      };
+    }));
+
     res.json({
       success: true,
-      data,
+      data: formattedCandidates,
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
@@ -77,12 +102,29 @@ router.get('/:userId', async (req, res) => {
       .select('skill')
       .eq('user_id', userId);
 
+    // Get application count
+    const { count: totalApplication } = await supabase
+      .from('applications')
+      .select('id', { count: 'exact' })
+      .eq('candidate_id', userId);
+
     res.json({
       success: true,
       data: {
-        ...user,
-        profile: candidate,
-        skills: skills?.map(s => s.skill) || []
+        user_id: user.id,
+        email: user.email || '',
+        full_name: user.full_name || '',
+        avatar_url: user.avatar_url || '',
+        phone: candidate?.phone || '',
+        location: candidate?.location || '',
+        job_title: candidate?.job_title || '',
+        summary: candidate?.summary || '',
+        experience: candidate?.experience || '',
+        education: candidate?.education || '',
+        portfolio_url: candidate?.portfolio_url || '',
+        total_application: totalApplication || 0,
+        skills: skills?.map(s => s.skill) || [],
+        created_at: candidate?.created_at || user.created_at
       }
     });
   } catch (error) {
@@ -104,13 +146,19 @@ router.put('/:userId', authenticateToken, async (req, res) => {
     }
 
     const { userId } = req.params;
-    const { full_name, bio, experience, education, portfolio_url, phone } = req.body;
+    const { full_name, avatar_url, phone, location, job_title, summary, experience, education, portfolio_url } = req.body;
 
     // Update user basic info
-    await supabase
-      .from('users')
-      .update({ full_name })
-      .eq('id', userId);
+    const userUpdate = {};
+    if (full_name !== undefined) userUpdate.full_name = full_name;
+    if (avatar_url !== undefined) userUpdate.avatar_url = avatar_url;
+    
+    if (Object.keys(userUpdate).length > 0) {
+      await supabase
+        .from('users')
+        .update(userUpdate)
+        .eq('id', userId);
+    }
 
     // Update or create candidate profile
     const { data: existing } = await supabase
@@ -119,17 +167,21 @@ router.put('/:userId', authenticateToken, async (req, res) => {
       .eq('user_id', userId)
       .single();
 
+    const candidateData = {
+      phone,
+      location,
+      job_title,
+      summary,
+      experience,
+      education,
+      portfolio_url,
+      updated_at: new Date()
+    };
+
     if (existing) {
       await supabase
         .from('candidates')
-        .update({
-          bio,
-          experience,
-          education,
-          portfolio_url,
-          phone,
-          updated_at: new Date()
-        })
+        .update(candidateData)
         .eq('user_id', userId);
     } else {
       await supabase
@@ -137,11 +189,7 @@ router.put('/:userId', authenticateToken, async (req, res) => {
         .insert([
           {
             user_id: userId,
-            bio,
-            experience,
-            education,
-            portfolio_url,
-            phone,
+            ...candidateData,
             created_at: new Date()
           }
         ]);

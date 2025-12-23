@@ -15,11 +15,11 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS candidates (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL UNIQUE,
-  bio TEXT,
-  experience TEXT,
-  education TEXT,
-  portfolio_url TEXT,
   phone VARCHAR(20),
+  location VARCHAR(255),
+  job_title VARCHAR(255),
+  summary TEXT,
+  experience TEXT,
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW(),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -30,11 +30,13 @@ CREATE TABLE IF NOT EXISTS recruiters (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL UNIQUE,
   company_name VARCHAR(255),
-  company_website TEXT,
-  company_logo TEXT,
-  bio TEXT,
+  description TEXT,
   phone VARCHAR(20),
-  address TEXT,
+  location VARCHAR(255),
+  website TEXT,
+  size VARCHAR(100),
+  industry VARCHAR(255),
+  logo_url TEXT,
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW(),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -43,14 +45,20 @@ CREATE TABLE IF NOT EXISTS recruiters (
 -- Jobs
 CREATE TABLE IF NOT EXISTS jobs (
   id BIGSERIAL PRIMARY KEY,
-  title VARCHAR(255) NOT NULL,
-  description TEXT,
-  category VARCHAR(100),
-  salary_min DECIMAL(10, 2),
-  salary_max DECIMAL(10, 2),
-  location VARCHAR(255),
-  requirements TEXT,
   recruiter_id BIGINT NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  salary VARCHAR(100),
+  job_type VARCHAR(100),
+  workplace_type VARCHAR(100),
+  experience VARCHAR(100),
+  vacancy_count INT DEFAULT 1,
+  field_id INT,
+  job_description TEXT,
+  requirements TEXT,
+  interest TEXT,
+  work_location VARCHAR(255),
+  working_time VARCHAR(100),
+  deadline VARCHAR(100),
   job_status VARCHAR(50) DEFAULT 'active', -- 'active', 'closed', 'draft'
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW(),
@@ -61,14 +69,18 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS applications (
   id BIGSERIAL PRIMARY KEY,
   job_id BIGINT NOT NULL,
-  user_id BIGINT NOT NULL,
-  cover_letter TEXT,
-  status VARCHAR(50) DEFAULT 'pending', -- 'pending', 'reviewing', 'accepted', 'rejected', 'interviewing'
-  interviewing_at TIMESTAMP,
+  candidate_id BIGINT NOT NULL,
+  resume_url TEXT,
+  introduction TEXT,
+  status VARCHAR(50) DEFAULT 'pending', -- 'pending', 'viewed', 'interviewing', 'accepted', 'rejected'
   applied_at TIMESTAMP DEFAULT NOW(),
+  viewed_at TIMESTAMP,
+  interviewing_at TIMESTAMP,
+  accepted_at TIMESTAMP,
+  rejected_at TIMESTAMP,
   FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  UNIQUE(job_id, user_id)
+  FOREIGN KEY (candidate_id) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE(job_id, candidate_id)
 );
 
 -- Saved Jobs
@@ -95,10 +107,8 @@ CREATE TABLE IF NOT EXISTS user_skills (
 CREATE TABLE IF NOT EXISTS notifications (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL,
-  title VARCHAR(255),
-  message TEXT,
-  type VARCHAR(50) DEFAULT 'info', -- 'info', 'warning', 'success', 'error'
-  is_read BOOLEAN DEFAULT FALSE,
+  message JSONB,
+  is_read INT DEFAULT 0,
   created_at TIMESTAMP DEFAULT NOW(),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -108,8 +118,8 @@ CREATE TABLE IF NOT EXISTS reviews (
   id BIGSERIAL PRIMARY KEY,
   job_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL,
-  rating DECIMAL(2, 1) CHECK (rating >= 1 AND rating <= 5),
-  comment TEXT,
+  rating INT CHECK (rating >= 1 AND rating <= 5),
+  content TEXT,
   status VARCHAR(50) DEFAULT 'pending', -- 'pending', 'sent', 'archived'
   created_at TIMESTAMP DEFAULT NOW(),
   FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE,
